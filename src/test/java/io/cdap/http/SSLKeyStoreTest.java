@@ -16,55 +16,63 @@
 
 package io.cdap.http;
 
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests SSL KeyStore behaviour
  */
 public class SSLKeyStoreTest {
-  private static File keyStore;
+	private static File keyStore;
 
-  @ClassRule
-  public static TemporaryFolder tmpFolder = new TemporaryFolder();
+	@TempDir
+	static Path tempDir;
 
-  @BeforeClass
-  public static void setup() throws Exception {
-    keyStore = tmpFolder.newFile();
-    try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
-      Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    }
-  }
+	@BeforeAll
+	public static void setup() throws Exception {
+		keyStore = tempDir.resolve("cert.jks").toFile();
+		try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
+			Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		}
+	}
 
-  @Test (expected = IllegalArgumentException.class)
-  public void testSslCertPathConfiguration1() throws IllegalArgumentException {
-    //Bad Certificate Path
-    new SSLHandlerFactory(SSLConfig.builder(new File("badCertificate"), "secret").setCertificatePassword("secret")
-                            .build());
-  }
+	@Test
+	public void testSslCertPathConfiguration1() {
+		Assertions.assertThrows(IllegalArgumentException.class, () -> {
+			new SSLHandlerFactory(SSLConfig.builder(new File("badCertificate"), "secret")
+					.setCertificatePassword("secret")
+					.build());
+		});
+	}
 
-  @Test (expected = IllegalArgumentException.class)
-  public void testSslCertPathConfiguration2() throws IllegalArgumentException {
-    //Null Certificate Path
-    new SSLHandlerFactory(SSLConfig.builder(null, "secret").setCertificatePassword("secret").build());
-  }
+	@Test
+	public void testSslCertPathConfiguration2() {
+		Assertions.assertThrows(IllegalArgumentException.class, () -> {
+			new SSLHandlerFactory(SSLConfig.builder(null, "secret")
+					.setCertificatePassword("secret")
+					.build());
+		});
+	}
 
-  @Test (expected = IllegalArgumentException.class)
-  public void testSslKeyStorePassConfiguration2() throws IllegalArgumentException {
-    //Missing Key Pass
-    new SSLHandlerFactory(SSLConfig.builder(keyStore, null).setCertificatePassword("secret").build());
-  }
+	@Test
+	public void testSslKeyStorePassConfiguration2() {
+		Assertions.assertThrows(IllegalArgumentException.class, () -> {
+			new SSLHandlerFactory(SSLConfig.builder(keyStore, null)
+					.setCertificatePassword("secret")
+					.build());
+		});
+	}
 
-  @Test
-  public void testSslCertPassConfiguration() throws IllegalArgumentException {
-    //Bad Cert Pass
-    new SSLHandlerFactory(SSLConfig.builder(keyStore, "secret").build());
-  }
+	@Test
+	public void testSslCertPassConfiguration() throws IllegalArgumentException {
+		// Bad Cert Pass
+		new SSLHandlerFactory(SSLConfig.builder(keyStore, "secret").build());
+	}
 }

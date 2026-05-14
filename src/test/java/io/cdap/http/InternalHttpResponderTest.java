@@ -25,102 +25,105 @@ import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.EmptyHttpHeaders;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpResponseStatus;
-import org.junit.Assert;
-import org.junit.Test;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import javax.annotation.Nullable;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 /**
  *
  */
 public class InternalHttpResponderTest {
 
-  @Test
-  public void testSendJson() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    JsonObject output = new JsonObject();
-    output.addProperty("data", "this is some data");
-    responder.sendJson(HttpResponseStatus.OK, output.toString());
+	@Test
+	public void testSendJson() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		JsonObject output = new JsonObject();
+		output.addProperty("data", "this is some data");
+		responder.sendJson(HttpResponseStatus.OK, output.toString());
 
-    InternalHttpResponse response = responder.getResponse();
-    Assert.assertEquals(HttpResponseStatus.OK.code(), response.getStatusCode());
-    try (Reader reader = new InputStreamReader(response.openInputStream(), "UTF-8")) {
-      JsonObject responseData = new Gson().fromJson(reader, JsonObject.class);
-      Assert.assertEquals(output, responseData);
-    }
-  }
+		InternalHttpResponse response = responder.getResponse();
+		Assertions.assertEquals(HttpResponseStatus.OK.code(), response.getStatusCode());
+		try (Reader reader = new InputStreamReader(response.openInputStream(), "UTF-8")) {
+			JsonObject responseData = new Gson().fromJson(reader, JsonObject.class);
+			Assertions.assertEquals(output, responseData);
+		}
+	}
 
-  @Test
-  public void testSendString() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    responder.sendString(HttpResponseStatus.BAD_REQUEST, "bad request");
+	@Test
+	public void testSendString() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		responder.sendString(HttpResponseStatus.BAD_REQUEST, "bad request");
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.BAD_REQUEST, "bad request");
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.BAD_REQUEST, "bad request");
+	}
 
-  @Test
-  public void testSendStatus() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    responder.sendStatus(HttpResponseStatus.NOT_FOUND);
+	@Test
+	public void testSendStatus() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		responder.sendStatus(HttpResponseStatus.NOT_FOUND);
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.NOT_FOUND, null);
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.NOT_FOUND, null);
+	}
 
-  @Test
-  public void testSendByteArray() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    responder.sendByteArray(HttpResponseStatus.OK, "abc".getBytes(StandardCharsets.UTF_8), EmptyHttpHeaders.INSTANCE);
+	@Test
+	public void testSendByteArray() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		responder.sendByteArray(
+				HttpResponseStatus.OK, "abc".getBytes(StandardCharsets.UTF_8), EmptyHttpHeaders.INSTANCE);
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
+	}
 
-  @Test
-  public void testSendError() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    responder.sendString(HttpResponseStatus.NOT_FOUND, "not found");
+	@Test
+	public void testSendError() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		responder.sendString(HttpResponseStatus.NOT_FOUND, "not found");
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.NOT_FOUND, "not found");
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.NOT_FOUND, "not found");
+	}
 
-  @Test
-  public void testChunks() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    ChunkResponder chunkResponder = responder.sendChunkStart(HttpResponseStatus.OK, null);
-    chunkResponder.sendChunk(Unpooled.wrappedBuffer("a".getBytes(StandardCharsets.UTF_8)));
-    chunkResponder.sendChunk(Unpooled.wrappedBuffer("b".getBytes(StandardCharsets.UTF_8)));
-    chunkResponder.sendChunk(Unpooled.wrappedBuffer("c".getBytes(StandardCharsets.UTF_8)));
-    chunkResponder.close();
+	@Test
+	public void testChunks() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		ChunkResponder chunkResponder = responder.sendChunkStart(HttpResponseStatus.OK, null);
+		chunkResponder.sendChunk(Unpooled.wrappedBuffer("a".getBytes(StandardCharsets.UTF_8)));
+		chunkResponder.sendChunk(Unpooled.wrappedBuffer("b".getBytes(StandardCharsets.UTF_8)));
+		chunkResponder.sendChunk(Unpooled.wrappedBuffer("c".getBytes(StandardCharsets.UTF_8)));
+		chunkResponder.close();
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
+	}
 
-  @Test
-  public void testSendContent() throws IOException {
-    InternalHttpResponder responder = new InternalHttpResponder();
-    responder.sendContent(HttpResponseStatus.OK, Unpooled.wrappedBuffer("abc".getBytes(StandardCharsets.UTF_8)),
-                          new DefaultHttpHeaders().set(HttpHeaderNames.CONTENT_TYPE, "contentType"));
+	@Test
+	public void testSendContent() throws IOException {
+		InternalHttpResponder responder = new InternalHttpResponder();
+		responder.sendContent(
+				HttpResponseStatus.OK,
+				Unpooled.wrappedBuffer("abc".getBytes(StandardCharsets.UTF_8)),
+				new DefaultHttpHeaders().set(HttpHeaderNames.CONTENT_TYPE, "contentType"));
 
-    validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
-  }
+		validateResponse(responder.getResponse(), HttpResponseStatus.OK, "abc");
+	}
 
-  private void validateResponse(InternalHttpResponse response, HttpResponseStatus expectedStatus,
-                                @Nullable String expectedData)
-    throws IOException {
-    int code = response.getStatusCode();
-    Assert.assertEquals(expectedStatus.code(), code);
-    if (expectedData != null) {
-      // read it twice to make sure the input supplier gives the full stream more than once.
-      for (int i = 0; i < 2; i++) {
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.openInputStream(), "UTF-8"))) {
-          String data = reader.readLine();
-          Assert.assertEquals(expectedData, data);
-        }
-      }
-    }
-  }
+	private void validateResponse(
+			InternalHttpResponse response, HttpResponseStatus expectedStatus, @Nullable String expectedData)
+			throws IOException {
+		int code = response.getStatusCode();
+		Assertions.assertEquals(expectedStatus.code(), code);
+		if (expectedData != null) {
+			// read it twice to make sure the input supplier gives the full stream more than once.
+			for (int i = 0; i < 2; i++) {
+				try (BufferedReader reader =
+						new BufferedReader(new InputStreamReader(response.openInputStream(), "UTF-8"))) {
+					String data = reader.readLine();
+					Assertions.assertEquals(expectedData, data);
+				}
+			}
+		}
+	}
 }

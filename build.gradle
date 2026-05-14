@@ -1,0 +1,120 @@
+plugins {
+	id "java"
+	id "idea"
+	id "maven-publish"
+	id "io.freefair.lombok" version "8.11"
+	id "org.owasp.dependencycheck" version "10.0.4"
+	id "jacoco"
+	id "com.diffplug.spotless" version "6.25.0"
+}
+
+group = 'io.cdap.http'
+version = '2.0'
+description = 'Netty based path router'
+
+apply plugin: 'java'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21)
+	}
+
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+	mavenLocal()
+	mavenCentral()
+	maven { url "https://plugins.gradle.org/m2/" }
+}
+
+dependencies {
+	implementation "javax.ws.rs:javax.ws.rs-api:2.0"
+
+	implementation "io.netty:netty-buffer:4.2.13.Final"
+	implementation "io.netty:netty-codec-http:4.2.13.Final"
+	implementation "io.netty:netty-handler:4.2.13.Final"
+
+	implementation 'org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0'
+	implementation 'org.apache.logging.log4j:log4j-core:2.26.0'
+	implementation 'org.apache.logging.log4j:log4j-api:2.26.0'
+	implementation 'org.apache.logging.log4j:log4j-layout-template-json:2.26.0'
+	implementation 'javax.xml.bind:jaxb-api:2.3.1'
+
+	implementation "commons-beanutils:commons-beanutils-core:1.8.3"
+
+	implementation 'com.github.spotbugs:spotbugs-annotations:4.9.3'
+
+	testImplementation "org.junit.jupiter:junit-jupiter-api:5.11.4"
+	testImplementation "org.junit.jupiter:junit-jupiter-params:5.11.4"
+	testImplementation "org.mockito:mockito-core:4.11.0"
+	testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine:5.11.4"
+	testImplementation "org.apache.logging.log4j:log4j-slf4j18-impl:2.18.0"
+	testImplementation "com.google.code.gson:gson:2.2.4"
+}
+
+sourceSets {
+	integrationTest {
+		java.srcDir "src/integrationTest/java"
+		resources.srcDir "src/integrationTest/resources"
+		compileClasspath += main.output + test.output
+		runtimeClasspath += main.output + test.output
+	}
+}
+
+configurations {
+	integrationTestImplementation.extendsFrom testImplementation
+	integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+test {
+	useJUnitPlatform()
+
+	testLogging {
+		events = [ "FAILED", "PASSED", "SKIPPED" ]
+		showExceptions = true
+		exceptionFormat = "FULL"
+		showExceptions = true
+		showCauses = true
+		showStackTraces = true
+	}
+}
+
+task sourceJar(type: Jar, dependsOn: classes) {
+	archiveClassifier.set("sources")
+	from sourceSets.main.allSource
+}
+
+java {
+	withJavadocJar()
+	withSourcesJar()
+}
+
+publishing {
+	publications {
+		projectName(MavenPublication) {
+			groupId project.group
+			artifactId "cdapio"
+			from project(":").components.java
+
+			artifact project(":").sourceJar
+		}
+	}
+}
+
+wrapper {
+	distributionType = "ALL"
+}
+
+spotless {
+	java {
+		target "src/**/*.java"
+		palantirJavaFormat()
+		indentWithTabs()
+	}
+
+	groovyGradle {
+		indentWithTabs()
+	}
+}

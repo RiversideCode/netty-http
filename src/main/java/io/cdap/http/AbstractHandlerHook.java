@@ -26,13 +26,13 @@ import io.netty.handler.codec.http.HttpResponseStatus;
  * and {@link HandlerHook#postCall(HttpRequest, HttpResponseStatus, HandlerInfo)} methods.
  */
 public abstract class AbstractHandlerHook implements HandlerHook {
-  @Override
-  public boolean preCall(HttpRequest request, HttpResponder responder, HandlerInfo handlerInfo) {
-    return true;
-  }
+	@Override
+	public boolean preCall(HttpRequest request, HttpResponder responder, HandlerInfo handlerInfo) {
+		return true;
+	}
 
-  @Override
-  public void postCall(HttpRequest request, HttpResponseStatus status, HandlerInfo handlerInfo) {
-    // no-op
-  }
+	@Override
+	public void postCall(HttpRequest request, HttpResponseStatus status, HandlerInfo handlerInfo) {
+		// no-op
+	}
 }

@@ -17,7 +17,6 @@
 package io.cdap.http;
 
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -32,44 +31,46 @@ import javax.net.ssl.SSLContext;
  */
 public class SSLClientContext {
 
-  private SSLContext clientContext;
-  private String protocol = "TLS";
+	private SSLContext clientContext;
+	private String protocol = "TLS";
 
-  public SSLClientContext() {
-    this(null, null);
-  }
+	public SSLClientContext() {
+		this(null, null);
+	}
 
-  public SSLClientContext(File keyStore, String keyStorePassword) {
+	public SSLClientContext(File keyStore, String keyStorePassword) {
 
-    try {
-      KeyManagerFactory kmf = null;
-      if (keyStore != null && keyStorePassword != null) {
-        KeyStore ks = getKeyStore(keyStore, keyStorePassword);
-        kmf = KeyManagerFactory.getInstance("SunX509");
-        kmf.init(ks, keyStorePassword.toCharArray());
-      }
-      clientContext = SSLContext.getInstance(protocol);
-      clientContext.init(kmf == null ? null : kmf.getKeyManagers(),
-                         InsecureTrustManagerFactory.INSTANCE.getTrustManagers(), null);
-    } catch (Exception e) {
-      throw new RuntimeException("Failed to initialize the client-side SSLContext", e);
-    }
-  }
+		try {
+			KeyManagerFactory kmf = null;
+			if (keyStore != null && keyStorePassword != null) {
+				KeyStore ks = getKeyStore(keyStore, keyStorePassword);
+				kmf = KeyManagerFactory.getInstance("SunX509");
+				kmf.init(ks, keyStorePassword.toCharArray());
+			}
+			clientContext = SSLContext.getInstance(protocol);
+			clientContext.init(
+					kmf == null ? null : kmf.getKeyManagers(),
+					InsecureTrustManagerFactory.INSTANCE.getTrustManagers(),
+					null);
+		} catch (Exception e) {
+			throw new RuntimeException("Failed to initialize the client-side SSLContext", e);
+		}
+	}
 
-  private static KeyStore getKeyStore(File keyStore, String keyStorePassword) throws IOException {
-    try (InputStream is = new FileInputStream(keyStore)) {
-      KeyStore ks = KeyStore.getInstance("JKS");
-      ks.load(is, keyStorePassword.toCharArray());
-      return ks;
-    } catch (Exception ex) {
-      if (ex instanceof RuntimeException) {
-        throw ((RuntimeException) ex);
-      }
-      throw new IOException(ex);
-    }
-  }
+	private static KeyStore getKeyStore(File keyStore, String keyStorePassword) throws IOException {
+		try (InputStream is = new FileInputStream(keyStore)) {
+			KeyStore ks = KeyStore.getInstance("JKS");
+			ks.load(is, keyStorePassword.toCharArray());
+			return ks;
+		} catch (Exception ex) {
+			if (ex instanceof RuntimeException) {
+				throw ((RuntimeException) ex);
+			}
+			throw new IOException(ex);
+		}
+	}
 
-  public SSLContext getClientContext() {
-    return clientContext;
-  }
+	public SSLContext getClientContext() {
+		return clientContext;
+	}
 }

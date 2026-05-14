@@ -26,11 +26,11 @@ import javax.annotation.Nullable;
  */
 public interface Converter<F, T> {
 
-  /**
-   * Converts an object.
-   *
-   * @throws Exception if the conversion failed
-   */
-  @Nullable
-  T convert(F from) throws Exception;
+	/**
+	 * Converts an object.
+	 *
+	 * @throws Exception if the conversion failed
+	 */
+	@Nullable
+	T convert(F from) throws Exception;
 }

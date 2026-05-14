@@ -26,18 +26,17 @@ import io.netty.handler.codec.http.HttpResponse;
  */
 public class TestChannelHandler extends ChannelOutboundHandlerAdapter {
 
-  static final String HEADER_FIELD = "testHeaderField";
-  static final String HEADER_VALUE = "testHeaderValue";
+	static final String HEADER_FIELD = "testHeaderField";
+	static final String HEADER_VALUE = "testHeaderValue";
 
-  @Override
-  public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-    if (!(msg instanceof HttpResponse)) {
-      super.write(ctx, msg, promise);
-      return;
-    }
-    HttpResponse response = (HttpResponse) msg;
-    response.headers().add(HEADER_FIELD, HEADER_VALUE);
-    super.write(ctx, response, promise);
-
-  }
+	@Override
+	public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+		if (!(msg instanceof HttpResponse)) {
+			super.write(ctx, msg, promise);
+			return;
+		}
+		HttpResponse response = (HttpResponse) msg;
+		response.headers().add(HEADER_FIELD, HEADER_VALUE);
+		super.write(ctx, response, promise);
+	}
 }

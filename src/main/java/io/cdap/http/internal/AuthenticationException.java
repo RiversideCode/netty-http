@@ -24,7 +24,6 @@ import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
-
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -33,16 +32,18 @@ import java.nio.charset.StandardCharsets;
  */
 public class AuthenticationException extends HandlerException {
 
-    public AuthenticationException(String message) {
-        super(HttpResponseStatus.UNAUTHORIZED, message);
-    }
+	public AuthenticationException(String message) {
+		super(HttpResponseStatus.UNAUTHORIZED, message);
+	}
 
-    @Override
-    public HttpResponse createFailureResponse() {
-        FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.UNAUTHORIZED,
-                Unpooled.copiedBuffer("UNAUTHORIZED", StandardCharsets.UTF_8));
-        response.headers().add("WWW-Authenticate", getMessage());
-        HttpUtil.setContentLength(response, response.content().readableBytes());
-        return response;
-    }
+	@Override
+	public HttpResponse createFailureResponse() {
+		FullHttpResponse response = new DefaultFullHttpResponse(
+				HttpVersion.HTTP_1_1,
+				HttpResponseStatus.UNAUTHORIZED,
+				Unpooled.copiedBuffer("UNAUTHORIZED", StandardCharsets.UTF_8));
+		response.headers().add("WWW-Authenticate", getMessage());
+		HttpUtil.setContentLength(response, response.content().readableBytes());
+		return response;
+	}
 }

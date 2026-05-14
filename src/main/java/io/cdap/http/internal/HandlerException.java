@@ -23,7 +23,6 @@ import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
-
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -31,29 +30,29 @@ import java.nio.charset.StandardCharsets;
  */
 public class HandlerException extends Exception {
 
-  private final HttpResponseStatus failureStatus;
-  private final String message;
+	private final HttpResponseStatus failureStatus;
+	private final String message;
 
-  public HandlerException(HttpResponseStatus failureStatus, String message) {
-    super(message);
-    this.failureStatus = failureStatus;
-    this.message = message;
-  }
+	public HandlerException(HttpResponseStatus failureStatus, String message) {
+		super(message);
+		this.failureStatus = failureStatus;
+		this.message = message;
+	}
 
-  HandlerException(HttpResponseStatus failureStatus, String message, Throwable cause) {
-    super(message, cause);
-    this.failureStatus = failureStatus;
-    this.message = message;
-  }
+	HandlerException(HttpResponseStatus failureStatus, String message, Throwable cause) {
+		super(message, cause);
+		this.failureStatus = failureStatus;
+		this.message = message;
+	}
 
-  public HttpResponse createFailureResponse() {
-    FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, failureStatus,
-                                                            Unpooled.copiedBuffer(message, StandardCharsets.UTF_8));
-    HttpUtil.setContentLength(response, response.content().readableBytes());
-    return response;
-  }
+	public HttpResponse createFailureResponse() {
+		FullHttpResponse response = new DefaultFullHttpResponse(
+				HttpVersion.HTTP_1_1, failureStatus, Unpooled.copiedBuffer(message, StandardCharsets.UTF_8));
+		HttpUtil.setContentLength(response, response.content().readableBytes());
+		return response;
+	}
 
-  public String getMessage() {
-    return message;
-  }
+	public String getMessage() {
+		return message;
+	}
 }

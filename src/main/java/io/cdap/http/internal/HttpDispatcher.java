@@ -27,39 +27,38 @@ import io.netty.util.ReferenceCountUtil;
  * HttpDispatcher that invokes the appropriate http-handler method. The handler and the arguments are read
  * from the {@code RequestRouter} context.
  */
-
 public class HttpDispatcher extends ChannelInboundHandlerAdapter {
 
-  public static final AttributeKey<HttpMethodInfo> METHOD_INFO_KEY = AttributeKey.newInstance("methodInfo");
+	public static final AttributeKey<HttpMethodInfo> METHOD_INFO_KEY = AttributeKey.newInstance("methodInfo");
 
-  @Override
-  public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-    HttpMethodInfo methodInfo = ctx.channel().attr(METHOD_INFO_KEY).get();
+	@Override
+	public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+		HttpMethodInfo methodInfo = ctx.channel().attr(METHOD_INFO_KEY).get();
 
-    try {
-      if (methodInfo == null) {
-        // This shouldn't happen
-        throw new IllegalStateException("No handler dispatch information available");
-      }
-      if (msg instanceof HttpRequest) {
-        methodInfo.invoke((HttpRequest) msg);
-      } else if (msg instanceof HttpContent) {
-        methodInfo.chunk((HttpContent) msg);
-      } else {
-        // Since the release will be called in finally, we retain the count before delegating to downstream
-        ReferenceCountUtil.retain(msg);
-        ctx.fireChannelRead(msg);
-      }
-    } finally {
-      ReferenceCountUtil.release(msg);
-    }
-  }
+		try {
+			if (methodInfo == null) {
+				// This shouldn't happen
+				throw new IllegalStateException("No handler dispatch information available");
+			}
+			if (msg instanceof HttpRequest) {
+				methodInfo.invoke((HttpRequest) msg);
+			} else if (msg instanceof HttpContent) {
+				methodInfo.chunk((HttpContent) msg);
+			} else {
+				// Since the release will be called in finally, we retain the count before delegating to downstream
+				ReferenceCountUtil.retain(msg);
+				ctx.fireChannelRead(msg);
+			}
+		} finally {
+			ReferenceCountUtil.release(msg);
+		}
+	}
 
-  @Override
-  public void channelInactive(ChannelHandlerContext ctx) throws Exception {
-    HttpMethodInfo methodInfo = ctx.channel().attr(METHOD_INFO_KEY).getAndSet(null);
-    if (methodInfo != null) {
-      methodInfo.disconnected();
-    }
-  }
+	@Override
+	public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+		HttpMethodInfo methodInfo = ctx.channel().attr(METHOD_INFO_KEY).getAndSet(null);
+		if (methodInfo != null) {
+			methodInfo.disconnected();
+		}
+	}
 }

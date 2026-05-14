@@ -16,40 +16,42 @@
 
 package io.cdap.http;
 
-import org.junit.BeforeClass;
+import static io.cdap.http.SSLKeyStoreTest.tempDir;
 
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import org.junit.jupiter.api.BeforeAll;
 
 /**
  * Test the HttpsServer with mutual authentication.
  */
 public class MutualAuthServerTest extends HttpsServerTest {
 
-  @BeforeClass
-  public static void setup() throws Exception {
-    NettyHttpService.Builder builder = createBaseNettyHttpServiceBuilder();
+	@BeforeAll
+	public static void setup() throws Exception {
+		NettyHttpService.Builder builder = createBaseNettyHttpServiceBuilder();
 
-    File keyStore = tmpFolder.newFile();
-    try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
-      Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    }
+		File keyStore = tempDir.resolve("cert.jks").toFile();
+		try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
+			Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		}
 
-    File trustKeyStore = tmpFolder.newFile();
-    try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("client.jks")) {
-      Files.copy(is, trustKeyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    }
+		File trustKeyStore = tempDir.resolve("client.jks").toFile();
+		try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("client.jks")) {
+			Files.copy(is, trustKeyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		}
 
-    String keyStorePassword = "secret";
-    String trustKeyStorePassword = "password";
-    builder.enableSSL(SSLConfig.builder(keyStore, keyStorePassword).setTrustKeyStore(trustKeyStore)
-                        .setTrustKeyStorePassword(trustKeyStorePassword)
-                        .build());
+		String keyStorePassword = "secret";
+		String trustKeyStorePassword = "password";
+		builder.enableSSL(SSLConfig.builder(keyStore, keyStorePassword)
+				.setTrustKeyStore(trustKeyStore)
+				.setTrustKeyStorePassword(trustKeyStorePassword)
+				.build());
 
-    setSslClientContext(new SSLClientContext(trustKeyStore, trustKeyStorePassword));
-    service = builder.build();
-    service.start();
-  }
+		setSslClientContext(new SSLClientContext(trustKeyStore, trustKeyStorePassword));
+		service = builder.build();
+		service.start();
+	}
 }

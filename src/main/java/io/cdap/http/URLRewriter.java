@@ -26,13 +26,13 @@ import io.netty.handler.codec.http.HttpRequest;
  * and then stop further request processing.
  */
 public interface URLRewriter {
-  /**
-   * Implement this to rewrite URL of an incoming request. The re-written URL needs to be updated back in
-   * {@code request} using {@link HttpRequest#setUri(String)}.
-   *
-   * @param request Incoming HTTP request.
-   * @param responder Used to send response to clients.
-   * @return true if request processing should continue, false otherwise.
-   */
-  boolean rewrite(HttpRequest request, HttpResponder responder);
+	/**
+	 * Implement this to rewrite URL of an incoming request. The re-written URL needs to be updated back in
+	 * {@code request} using {@link HttpRequest#setUri(String)}.
+	 *
+	 * @param request Incoming HTTP request.
+	 * @param responder Used to send response to clients.
+	 * @return true if request processing should continue, false otherwise.
+	 */
+	boolean rewrite(HttpRequest request, HttpResponder responder);
 }

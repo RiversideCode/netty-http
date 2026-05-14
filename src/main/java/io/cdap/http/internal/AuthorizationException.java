@@ -24,7 +24,6 @@ import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
-
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -33,15 +32,17 @@ import java.nio.charset.StandardCharsets;
  */
 public class AuthorizationException extends HandlerException {
 
-  public AuthorizationException() {
-    super(HttpResponseStatus.UNAUTHORIZED, "Request doesn't satisfy role requirement.");
-  }
+	public AuthorizationException() {
+		super(HttpResponseStatus.UNAUTHORIZED, "Request doesn't satisfy role requirement.");
+	}
 
-  @Override
-  public HttpResponse createFailureResponse() {
-    FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.FORBIDDEN,
-        Unpooled.copiedBuffer("FORBIDDEN", StandardCharsets.UTF_8));
-    HttpUtil.setContentLength(response, response.content().readableBytes());
-    return response;
-  }
+	@Override
+	public HttpResponse createFailureResponse() {
+		FullHttpResponse response = new DefaultFullHttpResponse(
+				HttpVersion.HTTP_1_1,
+				HttpResponseStatus.FORBIDDEN,
+				Unpooled.copiedBuffer("FORBIDDEN", StandardCharsets.UTF_8));
+		HttpUtil.setContentLength(response, response.content().readableBytes());
+		return response;
+	}
 }
