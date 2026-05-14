@@ -22,14 +22,14 @@ import io.cdap.http.HandlerContext;
  * BasicHandlerContext returns an empty runtime arguments.
  */
 public final class BasicHandlerContext implements HandlerContext {
-  private final HttpResourceHandler httpResourceHandler;
+	private final HttpResourceHandler httpResourceHandler;
 
-  public BasicHandlerContext(HttpResourceHandler httpResourceHandler) {
-    this.httpResourceHandler = httpResourceHandler;
-  }
+	public BasicHandlerContext(HttpResourceHandler httpResourceHandler) {
+		this.httpResourceHandler = httpResourceHandler;
+	}
 
-  @Override
-  public HttpResourceHandler getHttpResourceHandler() {
-    return httpResourceHandler;
-  }
+	@Override
+	public HttpResourceHandler getHttpResourceHandler() {
+		return httpResourceHandler;
+	}
 }

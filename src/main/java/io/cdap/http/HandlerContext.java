@@ -24,9 +24,9 @@ import io.cdap.http.internal.HttpResourceHandler;
  */
 public interface HandlerContext {
 
-  /**
-   * @return the {@link HttpResourceHandler} associated with this context,
-   * used to let one handler call another internally.
-   */
-  HttpResourceHandler getHttpResourceHandler();
+	/**
+	 * @return the {@link HttpResourceHandler} associated with this context,
+	 * used to let one handler call another internally.
+	 */
+	HttpResourceHandler getHttpResourceHandler();
 }

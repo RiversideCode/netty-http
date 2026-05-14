@@ -47,19 +47,19 @@ package io.cdap.http;
  */
 public interface HttpHandler {
 
-  /**
-   * init method will be called before the netty pipeline is setup. Any initialization operation can be performed
-   * in this method.
-   *
-   * @param context instance of HandlerContext.
-   */
-  void init(HandlerContext context);
+	/**
+	 * init method will be called before the netty pipeline is setup. Any initialization operation can be performed
+	 * in this method.
+	 *
+	 * @param context instance of HandlerContext.
+	 */
+	void init(HandlerContext context);
 
-  /**
-   * destroy method will be called before shutdown. Any teardown task can be performed in this method.
-   * At this point the server will not accept any more new requests.
-   *
-   * @param context instance of HandlerContext.
-  */
-  void destroy(HandlerContext context);
+	/**
+	 * destroy method will be called before shutdown. Any teardown task can be performed in this method.
+	 * At this point the server will not accept any more new requests.
+	 *
+	 * @param context instance of HandlerContext.
+	 */
+	void destroy(HandlerContext context);
 }

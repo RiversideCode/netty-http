@@ -1,31 +1,28 @@
-# This is the main .gitignore file. Patterns in here will apply in sub directories too.
-
-# Ignore basic Java files
-*.jar
+#java specific
 *.class
+.gradle/*
+.gradle
 
-# Ignore Intellij files
+build/
+out/
+
+# IDEA project files
+.idea
 *.iml
 *.ipr
 *.iws
-atlassian-ide-plugin.xml
-.idea/
-dependency-reduced-pom.xml
+*.ids
 
-# Ignore Eclipse files
+# Eclipse project files
+.settings/
 .classpath
 .project
-.settings/
 
-# Ignore Maven files
-target/
-
-# Ignore JOE files
+## generic files to ignore
 *~
+*.lock
+*.DS_Store
+*.swp
+*.out
 
-# Ignore INTLJ output 
-out/
-build/
-
-# Ignore Gradle temp dir
-.gradle/
+/target/

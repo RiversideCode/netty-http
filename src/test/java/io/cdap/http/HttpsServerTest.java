@@ -16,19 +16,18 @@
 
 package io.cdap.http;
 
+import static io.cdap.http.SSLKeyStoreTest.tempDir;
+
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.ssl.SslHandler;
-import org.junit.BeforeClass;
-
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Socket;
-import java.net.URI;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -37,77 +36,84 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLSession;
+import org.junit.jupiter.api.BeforeAll;
 
 /**
  * Test the HttpsServer.
  */
 public class HttpsServerTest extends HttpServerTest {
 
-  private static SSLClientContext sslClientContext;
+	private static SSLClientContext sslClientContext;
 
-  @BeforeClass
-  public static void setup() throws Exception {
-    File keyStore = tmpFolder.newFile();
+	@BeforeAll
+	public static void setup() throws Exception {
+		File keyStore = tempDir.resolve("cert.jks").toFile();
 
-    try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
-      Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    }
+		try (InputStream is = SSLKeyStoreTest.class.getClassLoader().getResourceAsStream("cert.jks")) {
+			Files.copy(is, keyStore.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		}
 
-    /* IMPORTANT
-     * Provide Certificate Configuration Here * *
-     * enableSSL(<SSLConfig>)
-     * KeyStore : SSL certificate
-     * KeyStorePassword : Key Store Password
-     * CertificatePassword : Certificate password if different from Key Store password or null
-    */
+		/* IMPORTANT
+		 * Provide Certificate Configuration Here * *
+		 * enableSSL(<SSLConfig>)
+		 * KeyStore : SSL certificate
+		 * KeyStorePassword : Key Store Password
+		 * CertificatePassword : Certificate password if different from Key Store password or null
+		 */
 
-    NettyHttpService.Builder builder = createBaseNettyHttpServiceBuilder();
-    builder.enableSSL(SSLConfig.builder(keyStore, "secret").setCertificatePassword("secret")
-                        .build());
+		if (service != null) {
+			service.stop();
+		}
 
-    sslClientContext = new SSLClientContext();
-    service = builder.build();
-    service.start();
-  }
+		NettyHttpService.Builder builder = createBaseNettyHttpServiceBuilder();
+		builder.enableSSL(SSLConfig.builder(keyStore, "secret")
+				.setCertificatePassword("secret")
+				.build());
 
-  @Override
-  protected HttpURLConnection request(String path, HttpMethod method, boolean keepAlive) throws IOException {
-    URL url = getBaseURI().resolve(path).toURL();
-    HttpsURLConnection.setDefaultSSLSocketFactory(sslClientContext.getClientContext().getSocketFactory());
-    HostnameVerifier allHostsValid = new HostnameVerifier() {
-      @Override
-      public boolean verify(String hostname, SSLSession session) {
-        return true;
-      }
-    };
+		sslClientContext = new SSLClientContext();
+		service = builder.build();
+		service.start();
+	}
 
-    // Install the all-trusting host verifier
-    HttpsURLConnection.setDefaultHostnameVerifier(allHostsValid);
-    HttpsURLConnection urlConn = (HttpsURLConnection) url.openConnection();
-    if (method == HttpMethod.POST || method == HttpMethod.PUT) {
-      urlConn.setDoOutput(true);
-    }
-    urlConn.setRequestMethod(method.name());
-    if (!keepAlive) {
-      urlConn.setRequestProperty(HttpHeaderNames.CONNECTION.toString(), HttpHeaderValues.CLOSE.toString());
-    }
-    return urlConn;
-  }
+	@Override
+	protected HttpURLConnection request(String path, HttpMethod method, boolean keepAlive) throws IOException {
+		URL url = getBaseURI().resolve(path).toURL();
+		HttpsURLConnection.setDefaultSSLSocketFactory(
+				sslClientContext.getClientContext().getSocketFactory());
+		HostnameVerifier allHostsValid = new HostnameVerifier() {
+			@Override
+			public boolean verify(String hostname, SSLSession session) {
+				return true;
+			}
+		};
 
-  @Override
-  protected Socket createRawSocket(URL url) throws IOException {
-    return sslClientContext.getClientContext().getSocketFactory().createSocket(url.getHost(), url.getPort());
-  }
+		// Install the all-trusting host verifier
+		HttpsURLConnection.setDefaultHostnameVerifier(allHostsValid);
+		HttpsURLConnection urlConn = (HttpsURLConnection) url.openConnection();
+		if (method == HttpMethod.POST || method == HttpMethod.PUT) {
+			urlConn.setDoOutput(true);
+		}
+		urlConn.setRequestMethod(method.name());
+		if (!keepAlive) {
+			urlConn.setRequestProperty(HttpHeaderNames.CONNECTION.toString(), HttpHeaderValues.CLOSE.toString());
+		}
+		return urlConn;
+	}
 
-  @Nullable
-  @Override
-  protected SslHandler createSslHandler(ByteBufAllocator bufAllocator) throws Exception {
-    SSLEngine sslEngine = sslClientContext.getClientContext().createSSLEngine();
-    sslEngine.setUseClientMode(true);
-    return new SslHandler(sslEngine);
-  }
+	@Override
+	protected Socket createRawSocket(URL url) throws IOException {
+		return sslClientContext.getClientContext().getSocketFactory().createSocket(url.getHost(), url.getPort());
+	}
 
-  static void setSslClientContext(SSLClientContext sslClientContext) {
-    HttpsServerTest.sslClientContext = sslClientContext;
-  }
+	@Nullable
+	@Override
+	protected SslHandler createSslHandler(ByteBufAllocator bufAllocator) throws Exception {
+		SSLEngine sslEngine = sslClientContext.getClientContext().createSSLEngine();
+		sslEngine.setUseClientMode(true);
+		return new SslHandler(sslEngine);
+	}
+
+	static void setSslClientContext(SSLClientContext sslClientContext) {
+		HttpsServerTest.sslClientContext = sslClientContext;
+	}
 }

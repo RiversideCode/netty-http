@@ -24,10 +24,10 @@ import io.netty.channel.ChannelPipeline;
  */
 public abstract class ChannelPipelineModifier {
 
-  /**
-   * Modifies the given {@link ChannelPipeline}.
-   *
-   * @param pipeline the pipeline to be modified
-   */
-  public abstract void modify(ChannelPipeline pipeline);
+	/**
+	 * Modifies the given {@link ChannelPipeline}.
+	 *
+	 * @param pipeline the pipeline to be modified
+	 */
+	public abstract void modify(ChannelPipeline pipeline);
 }
