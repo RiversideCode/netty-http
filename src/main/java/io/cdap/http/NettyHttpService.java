@@ -24,24 +24,42 @@ import io.cdap.http.internal.HttpResourceHandler;
 import io.cdap.http.internal.NonStickyEventExecutorGroup;
 import io.cdap.http.internal.RequestRouter;
 import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.ServerChannel;
+import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.group.ChannelGroup;
 import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.ByteToMessageDecoder;
 import io.netty.handler.codec.http.HttpContentCompressor;
+import io.netty.handler.codec.http.HttpMessage;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.HttpServerKeepAliveHandler;
+import io.netty.handler.codec.http.HttpServerUpgradeHandler;
+import io.netty.handler.codec.http2.Http2CodecUtil;
+import io.netty.handler.codec.http2.Http2FrameCodec;
+import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
+import io.netty.handler.codec.http2.Http2MultiplexHandler;
+import io.netty.handler.codec.http2.Http2ServerUpgradeCodec;
+import io.netty.handler.codec.http2.Http2Settings;
+import io.netty.handler.codec.http2.Http2StreamFrameToHttpObjectCodec;
+import io.netty.handler.ssl.ApplicationProtocolNames;
+import io.netty.handler.ssl.ApplicationProtocolNegotiationHandler;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
+import io.netty.util.AsciiString;
+import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.EventExecutor;
 import io.netty.util.concurrent.EventExecutorGroup;
 import io.netty.util.concurrent.Future;
@@ -100,6 +118,8 @@ public final class NettyHttpService {
 	private final ChannelHandlerFactory httpObjectAggregatorFactory;
 	private final int httpChunkLimit;
 	private final SSLHandlerFactory sslHandlerFactory;
+	private final HttpVersion httpVersion;
+	private final Http2Settings http2Settings;
 
 	private State state;
 	private ServerBootstrap bootstrap;
@@ -148,6 +168,8 @@ public final class NettyHttpService {
 			ChannelHandlerFactory httpContentCompressorFactory,
 			ChannelHandlerFactory httpObjectAggregatorFactory,
 			SSLHandlerFactory sslHandlerFactory,
+			HttpVersion httpVersion,
+			Http2Settings http2Settings,
 			ExceptionHandler exceptionHandler,
 			AuthHandler authHandler) {
 		this.serviceName = serviceName;
@@ -171,6 +193,8 @@ public final class NettyHttpService {
 		this.httpContentCompressorFactory = httpContentCompressorFactory;
 		this.httpObjectAggregatorFactory = httpObjectAggregatorFactory;
 		this.sslHandlerFactory = sslHandlerFactory;
+		this.httpVersion = httpVersion;
+		this.http2Settings = http2Settings;
 		this.state = State.NOT_STARTED;
 	}
 
@@ -476,31 +500,7 @@ public final class NettyHttpService {
 					@Override
 					protected void initChannel(SocketChannel ch) throws Exception {
 						channelGroup.add(ch);
-
-						ChannelPipeline pipeline = ch.pipeline();
-						if (sslHandlerFactory != null) {
-							// Add SSLHandler if SSL is enabled
-							pipeline.addLast("ssl", sslHandlerFactory.create(ch.alloc()));
-						}
-						pipeline.addLast("codec", httpServerCodecFactory.create());
-						pipeline.addLast("contentCompressor", httpContentCompressorFactory.create());
-						if (httpObjectAggregatorFactory != null) {
-							pipeline.addLast("aggregator", httpObjectAggregatorFactory.create());
-						}
-						pipeline.addLast("chunkedWriter", new ChunkedWriteHandler());
-						pipeline.addLast("keepAlive", new HttpServerKeepAliveHandler());
-						pipeline.addLast(
-								"router",
-								new RequestRouter(resourceHandler, httpChunkLimit, sslHandlerFactory != null));
-						if (eventExecutorGroup == null) {
-							pipeline.addLast("dispatcher", new HttpDispatcher());
-						} else {
-							pipeline.addLast(eventExecutorGroup, "dispatcher", new HttpDispatcher());
-						}
-
-						if (pipelineModifier != null) {
-							pipelineModifier.modify(pipeline);
-						}
+						initializeChannelPipeline(ch.pipeline());
 					}
 				});
 
@@ -512,6 +512,208 @@ public final class NettyHttpService {
 		}
 
 		return bootstrap;
+	}
+
+	/**
+	 * Initializes the {@link ChannelPipeline} for a newly accepted connection based on the configured
+	 * {@link HttpVersion} and whether SSL is enabled.
+	 *
+	 * <p>For {@link HttpVersion#HTTP_1} the pipeline is exactly the HTTP/1.x pipeline used by all previous releases.
+	 * For {@link HttpVersion#HTTP_2} the connection additionally accepts HTTP/2: over TLS the protocol is negotiated
+	 * with ALPN, and in cleartext both the HTTP/2 connection preface (prior knowledge) and the {@code h2c} upgrade are
+	 * supported. In every case HTTP/1.1 clients remain fully supported.
+	 */
+	private void initializeChannelPipeline(ChannelPipeline pipeline) {
+		if (sslHandlerFactory != null) {
+			// Add SSLHandler if SSL is enabled
+			pipeline.addLast("ssl", sslHandlerFactory.create(pipeline.channel().alloc()));
+		}
+
+		if (httpVersion == HttpVersion.HTTP_2) {
+			if (sslHandlerFactory != null) {
+				// Negotiate h2 vs http/1.1 through ALPN once the TLS handshake completes.
+				pipeline.addLast("alpn", newAlpnNegotiationHandler());
+			} else {
+				// Cleartext: sniff for the HTTP/2 connection preface, otherwise serve HTTP/1.1 (with optional
+				// h2c upgrade).
+				pipeline.addLast("h2cOrHttp", new CleartextHttp2OrHttpHandler());
+			}
+		} else {
+			// HTTP/1.x only. This is the default and matches the behaviour of releases prior to HTTP/2 support.
+			pipeline.addLast("codec", httpServerCodecFactory.create());
+			addHttpHandlers(pipeline, false);
+		}
+	}
+
+	/**
+	 * Adds the HTTP application handlers (everything downstream of the HTTP codec) to the given pipeline. These are
+	 * shared between the HTTP/1.x connection pipeline and each multiplexed HTTP/2 stream pipeline so that
+	 * {@link HttpHandler}s behave identically regardless of the protocol version.
+	 *
+	 * @param pipeline the pipeline to add the handlers to. It must already contain a handler named {@code "codec"}.
+	 * @param http2 whether the pipeline serves an HTTP/2 stream
+	 */
+	private void addHttpHandlers(ChannelPipeline pipeline, boolean http2) {
+		boolean sslEnabled = sslHandlerFactory != null;
+		pipeline.addLast("contentCompressor", httpContentCompressorFactory.create());
+		if (httpObjectAggregatorFactory != null) {
+			pipeline.addLast("aggregator", httpObjectAggregatorFactory.create());
+		}
+		pipeline.addLast("chunkedWriter", new ChunkedWriteHandler());
+		pipeline.addLast("keepAlive", new HttpServerKeepAliveHandler());
+		pipeline.addLast("router", new RequestRouter(resourceHandler, httpChunkLimit, sslEnabled, http2));
+		if (eventExecutorGroup == null) {
+			pipeline.addLast("dispatcher", new HttpDispatcher());
+		} else {
+			pipeline.addLast(eventExecutorGroup, "dispatcher", new HttpDispatcher());
+		}
+
+		if (pipelineModifier != null) {
+			pipelineModifier.modify(pipeline);
+		}
+	}
+
+	/**
+	 * Configures the given connection pipeline to speak HTTP/2 using the multiplex codec. Each inbound HTTP/2 stream
+	 * becomes its own child {@link Channel} whose pipeline is set up by {@link Http2StreamInitializer}.
+	 */
+	private void configureHttp2(ChannelPipeline pipeline) {
+		pipeline.addLast(newHttp2FrameCodec(), new Http2MultiplexHandler(new Http2StreamInitializer()));
+	}
+
+	/**
+	 * Creates a server {@link Http2FrameCodec} configured with the {@link Http2Settings} this service advertises to
+	 * clients (e.g. the maximum number of concurrent streams). A new instance is required per connection.
+	 */
+	private Http2FrameCodec newHttp2FrameCodec() {
+		return Http2FrameCodecBuilder.forServer().initialSettings(http2Settings).build();
+	}
+
+	/**
+	 * Creates the ALPN handler used for HTTP/2 over TLS. It configures the pipeline for h2 or http/1.1 depending on the
+	 * protocol negotiated during the TLS handshake, defaulting to HTTP/1.1 when the client does not support ALPN.
+	 */
+	private ApplicationProtocolNegotiationHandler newAlpnNegotiationHandler() {
+		return new ApplicationProtocolNegotiationHandler(ApplicationProtocolNames.HTTP_1_1) {
+			@Override
+			protected void configurePipeline(ChannelHandlerContext ctx, String protocol) {
+				ChannelPipeline pipeline = ctx.pipeline();
+				if (ApplicationProtocolNames.HTTP_2.equals(protocol)) {
+					configureHttp2(pipeline);
+				} else if (ApplicationProtocolNames.HTTP_1_1.equals(protocol)) {
+					pipeline.addLast("codec", httpServerCodecFactory.create());
+					addHttpHandlers(pipeline, false);
+				} else {
+					throw new IllegalStateException("Unsupported ALPN protocol: " + protocol);
+				}
+			}
+		};
+	}
+
+	/**
+	 * Initializer for each multiplexed HTTP/2 stream {@link Channel}. It converts between HTTP/2 frames and the
+	 * HTTP/1.x message objects that {@link HttpHandler}s already understand, then installs the shared application
+	 * handlers. The codec is named {@code "codec"} so that a {@link ChannelPipelineModifier} can position handlers
+	 * relative to it exactly as it would for an HTTP/1.x pipeline.
+	 */
+	@ChannelHandler.Sharable
+	private final class Http2StreamInitializer extends ChannelInitializer<Channel> {
+		@Override
+		protected void initChannel(Channel ch) {
+			ChannelPipeline pipeline = ch.pipeline();
+			pipeline.addLast("codec", new Http2StreamFrameToHttpObjectCodec(true));
+			addHttpHandlers(pipeline, true);
+		}
+	}
+
+	/**
+	 * Detects whether a cleartext connection starts with the HTTP/2 connection preface. If it does, the connection is
+	 * served as HTTP/2 with prior knowledge. Otherwise it is served as HTTP/1.1, with support for upgrading to
+	 * {@code h2c} when the client requests it.
+	 */
+	private final class CleartextHttp2OrHttpHandler extends ByteToMessageDecoder {
+		@Override
+		protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
+			ByteBuf preface = Http2CodecUtil.connectionPrefaceBuf();
+			try {
+				int prefaceLength = preface.readableBytes();
+				int bytesRead = Math.min(in.readableBytes(), prefaceLength);
+				if (bytesRead == 0) {
+					return;
+				}
+				if (!ByteBufUtil.equals(preface, preface.readerIndex(), in, in.readerIndex(), bytesRead)) {
+					// Not the HTTP/2 connection preface -> HTTP/1.x (with optional h2c upgrade).
+					configureCleartextHttp1(ctx);
+					ctx.pipeline().remove(this);
+				} else if (bytesRead == prefaceLength) {
+					// Full HTTP/2 connection preface matched -> cleartext HTTP/2 with prior knowledge.
+					configureHttp2(ctx.pipeline());
+					ctx.pipeline().remove(this);
+				}
+				// Otherwise we only have a prefix of the preface so far; wait for more bytes before deciding.
+			} finally {
+				preface.release();
+			}
+		}
+	}
+
+	/**
+	 * Configures a cleartext connection for HTTP/1.1, inserting an {@link HttpServerUpgradeHandler} so a client may
+	 * upgrade to {@code h2c}. When no upgrade happens, {@link Http1FallbackHandler} installs the HTTP/1.x application
+	 * handlers. The HTTP codec is named {@code "codec"} to preserve the {@link ChannelPipelineModifier} contract.
+	 */
+	private void configureCleartextHttp1(ChannelHandlerContext ctx) {
+		ChannelPipeline pipeline = ctx.pipeline();
+		String baseName = ctx.name();
+		ChannelHandler sourceHandler = httpServerCodecFactory.create();
+		HttpServerUpgradeHandler.SourceCodec sourceCodec = getHttpServerUpgradeSourceCodec(sourceHandler);
+		HttpServerUpgradeHandler.UpgradeCodecFactory upgradeCodecFactory = protocol -> {
+			if (AsciiString.contentEquals(Http2CodecUtil.HTTP_UPGRADE_PROTOCOL_NAME, protocol)) {
+				return new Http2ServerUpgradeCodec(
+						newHttp2FrameCodec(), new Http2MultiplexHandler(new Http2StreamInitializer()));
+			}
+			return null;
+		};
+
+		// Insert directly after this handler in reverse so the final order is: codec, h2cUpgrade, h1Fallback.
+		pipeline.addAfter(baseName, "h1Fallback", new Http1FallbackHandler());
+		pipeline.addAfter(baseName, "h2cUpgrade", new HttpServerUpgradeHandler(sourceCodec, upgradeCodecFactory));
+		pipeline.addAfter(baseName, "codec", sourceHandler);
+	}
+
+	private HttpServerUpgradeHandler.SourceCodec getHttpServerUpgradeSourceCodec(ChannelHandler sourceHandler) {
+		if (sourceHandler instanceof HttpServerUpgradeHandler.SourceCodec sourceCodec) {
+			return sourceCodec;
+		}
+		throw new IllegalArgumentException(
+				"HTTP/2 cleartext upgrade requires httpServerCodecFactory to create a ChannelHandler that implements "
+						+ HttpServerUpgradeHandler.SourceCodec.class.getName()
+						+ "; got "
+						+ sourceHandler.getClass().getName());
+	}
+
+	/**
+	 * Installs the HTTP/1.x application handlers the first time an {@link HttpMessage} is seen on a cleartext connection
+	 * that did not upgrade to {@code h2c}, then replays the message through them.
+	 */
+	private final class Http1FallbackHandler extends SimpleChannelInboundHandler<HttpMessage> {
+		@Override
+		public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
+			if (evt instanceof HttpServerUpgradeHandler.UpgradeEvent) {
+				ctx.pipeline().remove(this);
+			}
+			ctx.fireUserEventTriggered(evt);
+		}
+
+		@Override
+		protected void channelRead0(ChannelHandlerContext ctx, HttpMessage msg) {
+			ChannelPipeline pipeline = ctx.pipeline();
+			// The "codec" handler is already in the pipeline upstream of this handler. Append the application handlers
+			// (after this handler) and replay the message through them.
+			addHttpHandlers(pipeline, false);
+			ctx.fireChannelRead(ReferenceCountUtil.retain(msg));
+			pipeline.remove(this);
+		}
 	}
 
 	/**
@@ -562,6 +764,13 @@ public final class NettyHttpService {
 
 		private static final int DEFAULT_HTTP_CHUNK_LIMIT = 150 * 1024 * 1024;
 
+		/**
+		 * Default value advertised for {@code SETTINGS_MAX_CONCURRENT_STREAMS} when {@link HttpVersion#HTTP_2} is used
+		 * and no explicit {@link #setHttp2Settings(Http2Settings) HTTP/2 settings} are configured. Bounding the number
+		 * of concurrent streams a single connection may open limits the per-connection resource usage.
+		 */
+		public static final long DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS = 256L;
+
 		private final String serviceName;
 		private final Map<ChannelOption, Object> channelConfigs;
 		private final Map<ChannelOption, Object> childChannelConfigs;
@@ -581,6 +790,9 @@ public final class NettyHttpService {
 		private RejectedExecutionHandler rejectedExecutionHandler;
 		private int httpChunkLimit;
 		private SSLHandlerFactory sslHandlerFactory;
+		private SSLConfig sslConfig;
+		private HttpVersion httpVersion;
+		private Http2Settings http2Settings;
 		private ChannelPipelineModifier pipelineModifier;
 		private ChannelHandlerFactory httpServerCodecFactory;
 		private ChannelHandlerFactory httpContentCompressorFactory;
@@ -610,6 +822,11 @@ public final class NettyHttpService {
 			childChannelConfigs = new HashMap<>();
 			channelConfigs.put(ChannelOption.SO_BACKLOG, DEFAULT_CONNECTION_BACKLOG);
 			sslHandlerFactory = null;
+			sslConfig = null;
+			// Default to HTTP/1.x so existing applications keep their previous behaviour unless they opt in to HTTP/2.
+			httpVersion = HttpVersion.HTTP_1;
+			// null => a sensible default (see DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS) is applied at build() time.
+			http2Settings = null;
 			httpServerCodecFactory = new ChannelHandlerFactory() {
 				@Override
 				public ChannelHandler create() {
@@ -945,17 +1162,68 @@ public final class NettyHttpService {
 		 * @return instance of {@code Builder}.
 		 */
 		public Builder enableSSL(SSLConfig sslConfig) {
-			return enableSSL(new SSLHandlerFactory(sslConfig));
+			this.sslConfig = sslConfig;
+			// The actual SSLHandlerFactory is created in build(), once the HTTP version (and thus whether ALPN should
+			// advertise h2) is known.
+			this.sslHandlerFactory = null;
+			return this;
 		}
 
 		/**
 		 * Enable SSL by using the given {@link SSLHandlerFactory} to create {@link SslHandler}.
+		 *
+		 * <p>When serving {@link HttpVersion#HTTP_2} over TLS, the supplied factory is responsible for configuring ALPN
+		 * (advertising {@code h2} and {@code http/1.1}); use {@link #enableSSL(SSLConfig)} to have that done
+		 * automatically.
 		 *
 		 * @param sslHandlerFactory the factory for creating SslHandlers
 		 * @return instance of {@code Builder}.
 		 */
 		public Builder enableSSL(SSLHandlerFactory sslHandlerFactory) {
 			this.sslHandlerFactory = sslHandlerFactory;
+			this.sslConfig = null;
+			return this;
+		}
+
+		/**
+		 * Sets the {@link HttpVersion} the service should serve. When not set, {@link HttpVersion#HTTP_1} is used.
+		 *
+		 * <p>Selecting {@link HttpVersion#HTTP_2} keeps HTTP/1.1 clients working on the same port: over TLS the protocol
+		 * is negotiated with ALPN, and in cleartext both the HTTP/2 connection preface and the {@code h2c} upgrade are
+		 * accepted, with a plain HTTP/1.1 fallback.
+		 *
+		 * @param httpVersion the HTTP version to serve
+		 * @return instance of {@code Builder}.
+		 */
+		public Builder setHttpVersion(HttpVersion httpVersion) {
+			if (httpVersion == null) {
+				throw new IllegalArgumentException("httpVersion cannot be null");
+			}
+			this.httpVersion = httpVersion;
+			return this;
+		}
+
+		/**
+		 * Sets the {@link Http2Settings} the server advertises to clients when serving {@link HttpVersion#HTTP_2}. This
+		 * is the standard way to tune HTTP/2 behaviour, for example the maximum number of concurrent streams a client
+		 * may open per connection ({@link Http2Settings#maxConcurrentStreams(long)}), the initial flow-control window
+		 * ({@link Http2Settings#initialWindowSize(int)}), the maximum frame size, or the maximum header list size.
+		 *
+		 * <p>When not set, the service uses {@link Http2Settings#defaultSettings()} with
+		 * {@code maxConcurrentStreams} bounded to {@link #DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS} so that a single
+		 * connection cannot open an unbounded number of streams. If you supply your own settings, set
+		 * {@code maxConcurrentStreams} explicitly unless you intend it to be unbounded.
+		 *
+		 * <p>This setting has no effect when the service serves {@link HttpVersion#HTTP_1}.
+		 *
+		 * @param http2Settings the HTTP/2 settings to advertise
+		 * @return instance of {@code Builder}.
+		 */
+		public Builder setHttp2Settings(Http2Settings http2Settings) {
+			if (http2Settings == null) {
+				throw new IllegalArgumentException("http2Settings cannot be null");
+			}
+			this.http2Settings = http2Settings;
 			return this;
 		}
 
@@ -984,6 +1252,21 @@ public final class NettyHttpService {
 				bindAddress = new InetSocketAddress(host, port);
 			}
 
+			// Build the SSLHandlerFactory lazily from the SSLConfig so that ALPN is configured to advertise h2 only
+			// when HTTP/2 has been requested. An explicitly supplied SSLHandlerFactory is used as-is.
+			SSLHandlerFactory effectiveSslHandlerFactory = sslHandlerFactory;
+			if (effectiveSslHandlerFactory == null && sslConfig != null) {
+				effectiveSslHandlerFactory = new SSLHandlerFactory(sslConfig, httpVersion == HttpVersion.HTTP_2);
+			}
+
+			// Default the HTTP/2 settings to Netty's recommended defaults with a bounded max concurrent streams, so a
+			// single connection cannot open an unbounded number of streams.
+			Http2Settings effectiveHttp2Settings = http2Settings;
+			if (effectiveHttp2Settings == null) {
+				effectiveHttp2Settings =
+						Http2Settings.defaultSettings().maxConcurrentStreams(DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS);
+			}
+
 			return new NettyHttpService(
 					serviceName,
 					bindAddress,
@@ -1005,7 +1288,9 @@ public final class NettyHttpService {
 					httpServerCodecFactory,
 					httpContentCompressorFactory,
 					httpObjectAggregatorFactory,
-					sslHandlerFactory,
+					effectiveSslHandlerFactory,
+					httpVersion,
+					effectiveHttp2Settings,
 					exceptionHandler,
 					authHandler);
 		}

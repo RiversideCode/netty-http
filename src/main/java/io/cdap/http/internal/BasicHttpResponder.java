@@ -65,12 +65,14 @@ final class BasicHttpResponder extends AbstractHttpResponder {
 	private final Channel channel;
 	private final AtomicBoolean responded;
 	private final boolean sslEnabled;
+	private final boolean http2;
 	private final int chunkMemoryLimit;
 
-	BasicHttpResponder(Channel channel, boolean sslEnabled, int chunkMemoryLimit) {
+	BasicHttpResponder(Channel channel, boolean sslEnabled, boolean http2, int chunkMemoryLimit) {
 		this.channel = channel;
 		this.responded = new AtomicBoolean(false);
 		this.sslEnabled = sslEnabled;
+		this.http2 = http2;
 		this.chunkMemoryLimit = chunkMemoryLimit;
 	}
 
@@ -124,9 +126,11 @@ final class BasicHttpResponder extends AbstractHttpResponder {
 			channel.write(response);
 
 			// Write the content.
-			// FileRegion only works in non-SSL case. For SSL case, use ChunkedFile instead.
-			// See https://github.com/netty/netty/issues/2075
-			if (sslEnabled) {
+			// FileRegion does a zero-copy transfer that only works for a plain socket channel without SSL. For the SSL
+			// case (see https://github.com/netty/netty/issues/2075) and for HTTP/2 (where the bytes must be framed into
+			// DATA frames on a multiplexed stream channel rather than transferred directly to the socket) use
+			// ChunkedFile instead.
+			if (sslEnabled || http2) {
 				// The HttpChunkedInput will write out the last content
 				channel.writeAndFlush(new HttpChunkedInput(new ChunkedFile(raf, 8192)));
 			} else {

@@ -421,11 +421,15 @@ public class TestHandler extends AbstractHttpHandler {
 	public void chunk(FullHttpRequest request, HttpResponder responder) throws IOException {
 		// Echo the POST body of size 1 byte chunk
 		ByteBuf content = request.content().copy();
-		ChunkResponder chunker = responder.sendChunkStart(HttpResponseStatus.OK);
-		while (content.isReadable()) {
-			chunker.sendChunk(content.readBytes(1));
+		try {
+			ChunkResponder chunker = responder.sendChunkStart(HttpResponseStatus.OK);
+			while (content.isReadable()) {
+				chunker.sendChunk(content.readBytes(1));
+			}
+			chunker.close();
+		} finally {
+			content.release();
 		}
-		chunker.close();
 	}
 
 	@Path("/largeChunk")

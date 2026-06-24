@@ -175,8 +175,50 @@ Code Sample:
                                         .setCertificatePassword("certificatePassword").build())
                              .build();
 
-* Set ``String:certificatePassword`` as "null" when not applicable 
+* Set ``String:certificatePassword`` as "null" when not applicable
 * ``File:keyStore`` points to the key store that holds your SSL certificate
+
+HTTP/2 Support
+==============
+The service can serve HTTP/2 in addition to HTTP/1.1. The protocol version is a configuration option on the builder. When it is not set, the service serves **HTTP/1.0 and HTTP/1.1 only**, exactly as before — so existing applications are unaffected.
+
+To opt in to HTTP/2, call ``setHttpVersion(HttpVersion.HTTP_2)``:
+
+.. code:: java
+
+  NettyHttpService service = NettyHttpService.builder("Name_of_app")
+                             .setPort(7777)
+                             .setHttpHandlers(handlers)
+                             .setHttpVersion(HttpVersion.HTTP_2)   // default is HttpVersion.HTTP_1
+                             .build();
+
+Your ``HttpHandler`` implementations do not change: they keep using ``HttpRequest``/``HttpResponder`` exactly as they do for HTTP/1.1. Each HTTP/2 stream is handled independently, and a single connection can carry many concurrent requests (multiplexing).
+
+Backwards compatibility
+------------------------
+Enabling ``HTTP_2`` keeps HTTP/1.1 clients working on the **same port** — how a connection's protocol is chosen depends on whether TLS is enabled:
+
+* **With TLS** (``enableSSL(...)``): the protocol is negotiated using ALPN. Clients that advertise ``h2`` get HTTP/2; all other clients (including ones that do not use ALPN) fall back to HTTP/1.1. When you enable SSL with an ``SSLConfig``, ALPN is configured automatically. If you supply your own ``SSLHandlerFactory``/``SslContext``, configure ALPN (``h2``, ``http/1.1``) on it yourself.
+* **Without TLS** (cleartext ``h2c``): the service accepts the HTTP/2 connection preface (prior knowledge) and the HTTP/1.1 ``Upgrade: h2c`` handshake, and falls back to plain HTTP/1.1 for any other client.
+
+Note that web browsers only speak HTTP/2 over TLS, so use ``enableSSL(...)`` together with ``setHttpVersion(HttpVersion.HTTP_2)`` for browser clients.
+
+Tuning HTTP/2
+-------------
+The HTTP/2 settings the server advertises to clients can be configured with ``setHttp2Settings(Http2Settings)`` (using Netty's ``io.netty.handler.codec.http2.Http2Settings``):
+
+.. code:: java
+
+  NettyHttpService service = NettyHttpService.builder("Name_of_app")
+                             .setHttpVersion(HttpVersion.HTTP_2)
+                             .setHttp2Settings(new Http2Settings()
+                                     .maxConcurrentStreams(250)      // max streams a client may open per connection
+                                     .initialWindowSize(1024 * 1024) // flow-control window
+                                     .maxHeaderListSize(8192))       // HPACK header size limit
+                             .setHttpHandlers(handlers)
+                             .build();
+
+When ``setHttp2Settings`` is not called, the service uses ``Http2Settings.defaultSettings()`` with ``maxConcurrentStreams`` bounded to ``NettyHttpService.Builder.DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS`` (currently 256), so a single connection cannot open an unbounded number of concurrent streams. If you supply your own ``Http2Settings``, set ``maxConcurrentStreams`` explicitly unless you intend it to be unbounded. This setting has no effect for ``HttpVersion.HTTP_1``.
 
 References
 ----------

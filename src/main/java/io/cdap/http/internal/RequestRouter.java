@@ -48,14 +48,20 @@ public class RequestRouter extends ChannelInboundHandlerAdapter {
 	private final HttpResourceHandler httpMethodHandler;
 	private final AtomicBoolean exceptionRaised;
 	private final boolean sslEnabled;
+	private final boolean http2;
 
 	private HttpMethodInfo methodInfo;
 
 	public RequestRouter(HttpResourceHandler methodHandler, int chunkMemoryLimit, boolean sslEnabled) {
+		this(methodHandler, chunkMemoryLimit, sslEnabled, false);
+	}
+
+	public RequestRouter(HttpResourceHandler methodHandler, int chunkMemoryLimit, boolean sslEnabled, boolean http2) {
 		this.httpMethodHandler = methodHandler;
 		this.chunkMemoryLimit = chunkMemoryLimit;
 		this.exceptionRaised = new AtomicBoolean(false);
 		this.sslEnabled = sslEnabled;
+		this.http2 = http2;
 	}
 
 	/**
@@ -79,7 +85,7 @@ public class RequestRouter extends ChannelInboundHandlerAdapter {
 				return;
 			}
 			HttpRequest request = (HttpRequest) msg;
-			BasicHttpResponder responder = new BasicHttpResponder(ctx.channel(), sslEnabled, chunkMemoryLimit);
+			BasicHttpResponder responder = new BasicHttpResponder(ctx.channel(), sslEnabled, http2, chunkMemoryLimit);
 
 			// Reset the methodInfo for the incoming request error handling
 			methodInfo = null;

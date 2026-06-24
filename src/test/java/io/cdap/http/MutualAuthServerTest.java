@@ -31,6 +31,12 @@ public class MutualAuthServerTest extends HttpsServerTest {
 
 	@BeforeAll
 	public static void setup() throws Exception {
+		// Stop any service started by a parent class's @BeforeAll so its event loops do not leak (mirrors
+		// HttpsServerTest.setup()).
+		if (service != null) {
+			service.stop();
+		}
+
 		NettyHttpService.Builder builder = createBaseNettyHttpServiceBuilder();
 
 		File keyStore = tempDir.resolve("cert.jks").toFile();

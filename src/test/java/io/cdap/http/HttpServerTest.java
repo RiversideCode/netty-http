@@ -59,6 +59,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -79,8 +80,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -170,28 +171,31 @@ public class HttpServerTest {
 		service.stop();
 		service = null;
 
-		// After service shutdown, there shouldn't be any netty threads (NETTY-10)
-		boolean passed = true;
+		// After service shutdown, there shouldn't be any netty threads (NETTY-10). Graceful shutdown returns once the
+		// shutdown futures complete, but the JVM may take a little longer to actually retire the pooled threads, so we
+		// poll for up to ~10 seconds. A genuine leak never terminates and still fails this assertion.
+		List<String> aliveThreads = new ArrayList<>();
 		int count = 0;
 		do {
-			if (!passed) {
+			if (!aliveThreads.isEmpty()) {
 				TimeUnit.MILLISECONDS.sleep(100);
 			}
-			passed = true;
+			aliveThreads.clear();
 			for (Thread t : Thread.getAllStackTraces().keySet()) {
 				String name = t.getName();
 				boolean isNettyThread = name.startsWith(serviceName + "-executor-")
 						|| name.startsWith(serviceName + "-worker-thread-")
 						|| name.startsWith(serviceName + "-boss-thread-");
 				if (isNettyThread) {
-					passed = false;
-					LOG.warn("Netty thread still alive in iteration {}: {}", count, t.getName());
-					break;
+					aliveThreads.add(name);
 				}
 			}
-		} while (!passed && ++count < 10);
+			if (!aliveThreads.isEmpty()) {
+				LOG.warn("Netty threads still alive in iteration {}: {}", count, aliveThreads);
+			}
+		} while (!aliveThreads.isEmpty() && ++count < 100);
 
-		Assertions.assertTrue(passed, "Some netty threads are still alive. Please see logs above");
+		Assertions.assertTrue(aliveThreads.isEmpty(), "Some netty threads are still alive: " + aliveThreads);
 	}
 
 	protected final URI getBaseURI() {

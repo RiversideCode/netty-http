@@ -17,9 +17,17 @@
 package io.cdap.http;
 
 import io.netty.buffer.ByteBufAllocator;
+import io.netty.handler.codec.http2.Http2SecurityUtil;
+import io.netty.handler.ssl.ApplicationProtocolConfig;
+import io.netty.handler.ssl.ApplicationProtocolConfig.Protocol;
+import io.netty.handler.ssl.ApplicationProtocolConfig.SelectedListenerFailureBehavior;
+import io.netty.handler.ssl.ApplicationProtocolConfig.SelectorFailureBehavior;
+import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.handler.ssl.SslProvider;
+import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
@@ -38,6 +46,18 @@ public class SSLHandlerFactory {
 	private boolean needClientAuth;
 
 	public SSLHandlerFactory(SSLConfig sslConfig) {
+		this(sslConfig, false);
+	}
+
+	/**
+	 * Creates an {@link SSLHandlerFactory} from the given {@link SSLConfig}.
+	 *
+	 * @param sslConfig the SSL configuration
+	 * @param enableHttp2 when {@code true}, the underlying {@link SslContext} is configured to advertise HTTP/2 through
+	 *     ALPN (with HTTP/1.1 as the fallback protocol) and to use the cipher suites required by HTTP/2. When
+	 *     {@code false}, the context behaves exactly as it did before HTTP/2 support was added.
+	 */
+	public SSLHandlerFactory(SSLConfig sslConfig, boolean enableHttp2) {
 		String algorithm = Security.getProperty("ssl.KeyManagerFactory.algorithm");
 		if (algorithm == null) {
 			algorithm = "SunX509";
@@ -61,10 +81,33 @@ public class SSLHandlerFactory {
 				builder.trustManager(tmf);
 			}
 
+			if (enableHttp2) {
+				configureHttp2(builder);
+			}
+
 			this.sslContext = builder.build();
 		} catch (Exception e) {
 			throw new IllegalArgumentException("Failed to initialize the server-side SSLContext", e);
 		}
+	}
+
+	/**
+	 * Configures the given {@link SslContextBuilder} for HTTP/2 over TLS: it selects an ALPN-capable {@link SslProvider},
+	 * restricts the cipher suites to the ones mandated by HTTP/2, and advertises {@code h2} (preferred) and
+	 * {@code http/1.1} (fallback) through ALPN.
+	 */
+	private static void configureHttp2(SslContextBuilder builder) {
+		SslProvider provider = SslProvider.isAlpnSupported(SslProvider.OPENSSL) ? SslProvider.OPENSSL : SslProvider.JDK;
+		builder.sslProvider(provider)
+				.ciphers(Http2SecurityUtil.CIPHERS, SupportedCipherSuiteFilter.INSTANCE)
+				.applicationProtocolConfig(new ApplicationProtocolConfig(
+						Protocol.ALPN,
+						// NO_ADVERTISE is the only mode supported by both OpenSSL and JDK providers.
+						SelectorFailureBehavior.NO_ADVERTISE,
+						// ACCEPT is the only mode supported by both OpenSSL and JDK providers.
+						SelectedListenerFailureBehavior.ACCEPT,
+						ApplicationProtocolNames.HTTP_2,
+						ApplicationProtocolNames.HTTP_1_1));
 	}
 
 	public SSLHandlerFactory(SslContext sslContext) {
